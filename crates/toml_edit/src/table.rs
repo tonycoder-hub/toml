@@ -485,6 +485,7 @@ impl Table {
 #[cfg(feature = "display")]
 impl std::fmt::Display for Table {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let line_ending = crate::encode::structural_newline_for_table(self);
         let children = self.get_values();
         // print table body
         for (key_path, value) in children {
@@ -495,7 +496,7 @@ impl std::fmt::Display for Table {
             crate::encode::encode_key_path(&key_path, f, None, DEFAULT_KEY_DECOR, leaf_decor)?;
             write!(f, "=")?;
             crate::encode::encode_value(value, f, None, DEFAULT_VALUE_DECOR)?;
-            writeln!(f)?;
+            write!(f, "{line_ending}")?;
         }
         Ok(())
     }

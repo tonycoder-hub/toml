@@ -93,11 +93,9 @@ impl RawString {
 
     #[cfg(feature = "display")]
     pub(crate) fn encode(&self, buf: &mut dyn std::fmt::Write, input: &str) -> std::fmt::Result {
-        let raw = self.to_str(input);
-        for part in raw.split('\r') {
-            buf.write_str(part)?;
-        }
-        Ok(())
+        // Keep `\r`. Stripping it rewrites a preserved CRLF as LF and mixes line
+        // endings with text copied through unchanged, such as a multi-line string.
+        buf.write_str(self.to_str(input))
     }
 
     #[cfg(feature = "display")]
@@ -107,11 +105,7 @@ impl RawString {
         input: Option<&str>,
         default: &str,
     ) -> std::fmt::Result {
-        let raw = self.to_str_with_default(input, default);
-        for part in raw.split('\r') {
-            buf.write_str(part)?;
-        }
-        Ok(())
+        buf.write_str(self.to_str_with_default(input, default))
     }
 }
 

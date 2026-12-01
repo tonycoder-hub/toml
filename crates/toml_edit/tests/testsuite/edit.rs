@@ -120,7 +120,7 @@ fn document_display_propagates_write_errors() {
         .unwrap();
     document["table"]["new key"] = value("new value");
     let output = document.to_string();
-    assert!(!output.contains('\r'));
+    assert!(output.contains("new key"));
     for limit in 0..output.len() {
         let mut writer = LimitedWriter(limit);
         assert!(write!(&mut writer, "{document}").is_err(), "{limit}");
@@ -139,12 +139,17 @@ fn crlf_multiline_string_line_endings() {
     let with_multiline = "s = \"\"\"\r\ntext\r\n\"\"\"\r\nb = 2\r\n";
     let doc = with_multiline.parse::<DocumentMut>().unwrap();
     assert_eq!(doc["s"].as_str(), Some("text\r\n"));
-    assert_eq!(doc.to_string(), "s = \"\"\"\r\ntext\r\n\"\"\"\nb = 2\n");
+    assert_eq!(doc.to_string(), with_multiline);
 
     let with_comment = "# c\r\ns = \"\"\"\r\ntext\r\n\"\"\"\r\n";
     let doc = with_comment.parse::<DocumentMut>().unwrap();
     assert_eq!(doc["s"].as_str(), Some("text\r\n"));
-    assert_eq!(doc.to_string(), "# c\ns = \"\"\"\r\ntext\r\n\"\"\"\n");
+    assert_eq!(doc.to_string(), with_comment);
+
+    let literal = "s = '''\r\ntext\r\n'''\r\n";
+    let doc = literal.parse::<DocumentMut>().unwrap();
+    assert_eq!(doc["s"].as_str(), Some("text\r\n"));
+    assert_eq!(doc.to_string(), literal);
 }
 
 #[test]

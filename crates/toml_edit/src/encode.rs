@@ -178,6 +178,7 @@ pub(crate) fn encode_value(
 impl Display for DocumentMut {
     fn fmt(&self, f: &mut Formatter<'_>) -> Result {
         let decor = self.decor();
+        let line_ending = structural_newline(document_has_crlf(self));
         decor.prefix_encode(f, None, DEFAULT_ROOT_DECOR.0)?;
 
         let mut path = Vec::new();
@@ -195,7 +196,15 @@ impl Display for DocumentMut {
         tables.sort_by_key(|(id, _, path, _)| (!path.is_empty(), *id));
         let mut first_table = true;
         for (_, table, path, is_array) in tables {
-            visit_table(f, None, table, &path, is_array, &mut first_table)?;
+            visit_table(
+                f,
+                None,
+                table,
+                &path,
+                is_array,
+                &mut first_table,
+                line_ending,
+            )?;
         }
         decor.suffix_encode(f, None, DEFAULT_ROOT_DECOR.1)?;
         self.trailing().encode_with_default(f, None, "")
@@ -271,6 +280,7 @@ fn visit_table(
     path: &[&Key],
     is_array_of_tables: bool,
     first_table: &mut bool,
+    line_ending: &str,
 ) -> Result {
     let children = table.get_values();
     // We are intentionally hiding implicit tables without any tables nested under them (ie
@@ -305,7 +315,7 @@ fn visit_table(
         encode_key_path(path, buf, input, DEFAULT_KEY_PATH_DECOR, key_decor)?;
         buf.close_array_of_tables_header()?;
         table.decor.suffix_encode(buf, input, default_decor.1)?;
-        writeln!(buf)?;
+        buf.write_str(line_ending)?;
     } else if is_visible_std_table {
         let default_decor = if *first_table {
             *first_table = false;
@@ -322,7 +332,7 @@ fn visit_table(
         encode_key_path(path, buf, input, DEFAULT_KEY_PATH_DECOR, key_decor)?;
         buf.close_table_header()?;
         table.decor.suffix_encode(buf, input, default_decor.1)?;
-        writeln!(buf)?;
+        buf.write_str(line_ending)?;
     }
     // print table body
     for (key_path, value) in children {
@@ -333,9 +343,89 @@ fn visit_table(
         encode_key_path(&key_path, buf, input, DEFAULT_KEY_DECOR, leaf_decor)?;
         buf.keyval_sep()?;
         encode_value(value, buf, input, DEFAULT_VALUE_DECOR)?;
-        writeln!(buf)?;
+        buf.write_str(line_ending)?;
     }
     Ok(())
+}
+
+/// Newline written after a key/value or table header.
+///
+/// Those separators are not stored on the value. When preserved text already
+/// contains a CRLF (a multi-line string, or whitespace that included the
+/// newline), use CRLF so the document does not mix line endings. Otherwise
+/// keep the historical LF.
+fn structural_newline(has_crlf: bool) -> &'static str {
+    if has_crlf { "\r\n" } else { "\n" }
+}
+
+pub(crate) fn structural_newline_for_table(table: &Table) -> &'static str {
+    structural_newline(table_has_crlf(table))
+}
+
+fn document_has_crlf(doc: &DocumentMut) -> bool {
+    raw_has_crlf(doc.trailing()) || item_has_crlf(doc.as_item())
+}
+
+fn table_has_crlf(table: &Table) -> bool {
+    decor_has_crlf(&table.decor)
+        || table
+            .items
+            .iter()
+            .any(|(key, item)| key_has_crlf(key) || item_has_crlf(item))
+}
+
+fn item_has_crlf(item: &Item) -> bool {
+    match item {
+        Item::None => false,
+        Item::Value(value) => value_has_crlf(value),
+        Item::Table(table) => table_has_crlf(table),
+        Item::ArrayOfTables(array) => array.values.iter().any(item_has_crlf),
+    }
+}
+
+fn value_has_crlf(value: &Value) -> bool {
+    if decor_has_crlf(value.decor()) {
+        return true;
+    }
+    match value {
+        Value::String(formatted) => repr_has_crlf(formatted.as_repr()),
+        Value::Integer(formatted) => repr_has_crlf(formatted.as_repr()),
+        Value::Float(formatted) => repr_has_crlf(formatted.as_repr()),
+        Value::Boolean(formatted) => repr_has_crlf(formatted.as_repr()),
+        Value::Datetime(formatted) => repr_has_crlf(formatted.as_repr()),
+        Value::Array(array) => {
+            raw_has_crlf(array.trailing()) || array.iter_values().any(value_has_crlf)
+        }
+        Value::InlineTable(table) => inline_table_has_crlf(table),
+    }
+}
+
+fn inline_table_has_crlf(table: &InlineTable) -> bool {
+    raw_has_crlf(table.trailing())
+        || decor_has_crlf(table.decor())
+        || table
+            .items
+            .iter()
+            .any(|(key, item)| key_has_crlf(key) || item_has_crlf(item))
+}
+
+fn key_has_crlf(key: &Key) -> bool {
+    repr_has_crlf(key.as_repr())
+        || decor_has_crlf(key.leaf_decor())
+        || decor_has_crlf(key.dotted_decor())
+}
+
+fn repr_has_crlf(repr: Option<&Repr>) -> bool {
+    repr.and_then(|stored| stored.as_raw().as_str())
+        .is_some_and(|raw| raw.contains("\r\n"))
+}
+
+fn decor_has_crlf(decor: &Decor) -> bool {
+    decor.prefix().is_some_and(raw_has_crlf) || decor.suffix().is_some_and(raw_has_crlf)
+}
+
+fn raw_has_crlf(raw: &crate::RawString) -> bool {
+    raw.as_str().is_some_and(|text| text.contains("\r\n"))
 }
 
 impl ValueRepr for String {
