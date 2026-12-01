@@ -131,6 +131,23 @@ fn document_display_propagates_write_errors() {
 }
 
 #[test]
+fn crlf_multiline_string_line_endings() {
+    let plain = "a = 1\r\nb = 2\r\n";
+    let plain_doc = plain.parse::<DocumentMut>().unwrap();
+    assert_eq!(plain_doc.to_string(), "a = 1\nb = 2\n");
+
+    let with_multiline = "s = \"\"\"\r\ntext\r\n\"\"\"\r\nb = 2\r\n";
+    let doc = with_multiline.parse::<DocumentMut>().unwrap();
+    assert_eq!(doc["s"].as_str(), Some("text\r\n"));
+    assert_eq!(doc.to_string(), "s = \"\"\"\r\ntext\r\n\"\"\"\nb = 2\n");
+
+    let with_comment = "# c\r\ns = \"\"\"\r\ntext\r\n\"\"\"\r\n";
+    let doc = with_comment.parse::<DocumentMut>().unwrap();
+    assert_eq!(doc["s"].as_str(), Some("text\r\n"));
+    assert_eq!(doc.to_string(), "# c\ns = \"\"\"\r\ntext\r\n\"\"\"\n");
+}
+
+#[test]
 fn assign_whitespace() {
     let input = r#"
  # top comment
